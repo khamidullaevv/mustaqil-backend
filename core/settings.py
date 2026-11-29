@@ -40,6 +40,12 @@ INSTALLED_APPS = [
     'django.contrib.humanize',
     'django_daisy',
     'app',
+    'app.accounts',
+    'app.content',
+    'app.exams',
+    'app.mistakes',
+    'app.practise',
+    'app.metrics',
 ]
 
 MIDDLEWARE = [
