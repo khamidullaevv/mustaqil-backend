@@ -2,3 +2,6 @@
 .git
 .db.sqlite3
 .migrations
+__pycache__
+requirements.txt
+venv
