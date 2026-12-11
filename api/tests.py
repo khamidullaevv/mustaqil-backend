@@ -148,22 +148,47 @@ class StreakEndpointTests(APITestCase):
 class LeaderboardTests(APITestCase):
     """Tests for leaderboard endpoint."""
 
-    def test_leaderboard_returns_top_and_my_rank(self):
-        """GET /api/leaderboard/ returns top 10 and current user's rank."""
-        # Create other users with higher streaks
-        for i in range(5):
+    def test_top_10_ordered_by_streak_descending(self):
+        """GET /api/leaderboard/ returns top 10 ordered by current_streak descending with rank."""
+        # Create 15 users with streaks 1-15
+        for i in range(15):
             u = User.objects.create_user(username=f'user{i}', password='pass')
-            u.current_streak = 10 + i
-            u.last_activity_date = date.today()
+            u.current_streak = i + 1
             u.save()
 
         response = self.client.get('/api/leaderboard/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('top', response.data)
         self.assertIn('my_rank', response.data)
-        self.assertLessEqual(len(response.data['top']), 10)
-        # Current user has streak 0, others have 10-14, so rank should be 6
-        self.assertEqual(response.data['my_rank'], 6)
+        self.assertEqual(len(response.data['top']), 10)
+
+        # Verify ordered by current_streak descending
+        streaks = [entry['current_streak'] for entry in response.data['top']]
+        self.assertEqual(streaks, sorted(streaks, reverse=True))
+
+        # Verify each entry has username, current_streak, rank (no id)
+        for idx, entry in enumerate(response.data['top']):
+            self.assertEqual(entry['rank'], idx + 1)
+            self.assertIn('username', entry)
+            self.assertIn('current_streak', entry)
+            self.assertNotIn('id', entry)
+
+    def test_my_rank_outside_top_10(self):
+        """my_rank is correct for a user outside the top 10."""
+        # Current user (apiuser) has streak 0
+        # Create 15 users with streaks 1-15 (all higher than apiuser)
+        for i in range(15):
+            u = User.objects.create_user(username=f'user{i}', password='pass')
+            u.current_streak = i + 1
+            u.save()
+
+        response = self.client.get('/api/leaderboard/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        # 15 users have higher streak than apiuser (streak 0), so rank = 16
+        self.assertEqual(response.data['my_rank'], 16)
+        # Current user should not be in top 10
+        top_usernames = [entry['username'] for entry in response.data['top']]
+        self.assertNotIn(self.user.username, top_usernames)
 
 
 class HealthCheckTests(TestCase):

@@ -69,11 +69,11 @@ def leaderboard(request):
     top_users = User.objects.order_by('-current_streak', 'username')[:10]
     top = [
         {
-            'id': u.id,
             'username': u.username,
             'current_streak': u.current_streak,
+            'rank': idx + 1,
         }
-        for u in top_users
+        for idx, u in enumerate(top_users)
     ]
 
     current_user = request.user
