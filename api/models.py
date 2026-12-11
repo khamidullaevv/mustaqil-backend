@@ -19,7 +19,13 @@ class DailyTask(models.Model):
         related_name='daily_tasks',
     )
     date = models.DateField()
-    task_content = models.TextField()
+    question = models.ForeignKey(
+        'Question',
+        on_delete=models.SET_NULL,
+        related_name='daily_tasks',
+        null=True,
+        blank=True,
+    )
     completed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -11,4 +11,4 @@ class UserSerializer(serializers.ModelSerializer):
 class DailyTaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = DailyTask
-        fields = ['id', 'date', 'task_content', 'completed', 'created_at']
+        fields = ['id', 'date', 'question', 'completed', 'created_at']
