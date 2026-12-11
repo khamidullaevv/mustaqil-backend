@@ -1,0 +1,11 @@
+usage: manage.py test [-h] [--noinput] [--failfast] [--testrunner TESTRUNNER]
+                      [-t TOP_LEVEL] [-p PATTERN] [--keepdb]
+                      [--shuffle [SEED]] [-r] [--debug-mode] [-d]
+                      [--parallel [N]] [--tag TAGS]
+                      [--exclude-tag EXCLUDE_TAGS] [--pdb] [-b]
+                      [--no-faulthandler] [--timing] [-k TEST_NAME_PATTERNS]
+                      [--version] [-v {0,1,2,3}] [--settings SETTINGS]
+                      [--pythonpath PYTHONPATH] [--traceback] [--no-color]
+                      [--force-color]
+                      [test_label ...]
+manage.py test: error: argument -v/--verbosity: expected one argument
