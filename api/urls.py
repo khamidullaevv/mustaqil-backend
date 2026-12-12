@@ -2,6 +2,9 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('auth/register/', views.auth_register, name='auth-register'),
+    path('auth/login/', views.auth_login, name='auth-login'),
+    path('auth/me/', views.auth_me, name='auth-me'),
     path('streak/complete/', views.streak_complete, name='streak-complete'),
     path('tasks/today/', views.today_task, name='today-task'),
     path('tasks/complete/', views.complete_task, name='complete-task'),

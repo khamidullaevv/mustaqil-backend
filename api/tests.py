@@ -316,3 +316,74 @@ class HealthCheckTests(TestCase):
         response = client.get('/api/health/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data, {'status': 'ok'})
+
+
+class AuthTests(TestCase):
+    """Tests for authentication endpoints."""
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_register_success(self):
+        """POST /api/auth/register/ creates a user and returns a token."""
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'newuser', 'password': 'password123', 'email': 'new@example.com'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('token', response.data)
+        self.assertEqual(response.data['username'], 'newuser')
+        self.assertEqual(response.data['user_id'], 1)
+
+        # Verify token exists in DB
+        from rest_framework.authtoken.models import Token
+        user = User.objects.get(username='newuser')
+        self.assertEqual(Token.objects.get(user=user).key, response.data['token'])
+
+    def test_register_duplicate_username_fails(self):
+        """POST /api/auth/register/ with existing username returns 400."""
+        User.objects.create_user(username='dupuser', password='password123')
+
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'dupuser', 'password': 'password123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('error', response.data)
+
+    def test_register_short_password_fails(self):
+        """POST /api/auth/register/ with short password returns 400."""
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'shortpass', 'password': 'short'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('error', response.data)
+
+    def test_login_success(self):
+        """POST /api/auth/login/ with valid credentials returns a token."""
+        User.objects.create_user(username='loginuser', password='password123')
+
+        response = self.client.post(
+            '/api/auth/login/',
+            data={'username': 'loginuser', 'password': 'password123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('token', response.data)
+        self.assertEqual(response.data['username'], 'loginuser')
+
+    def test_login_wrong_password_fails(self):
+        """POST /api/auth/login/ with wrong password returns 401."""
+        User.objects.create_user(username='wronguser', password='password123')
+
+        response = self.client.post(
+            '/api/auth/login/',
+            data={'username': 'wronguser', 'password': 'wrongpassword'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertIn('error', response.data)

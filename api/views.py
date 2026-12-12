@@ -1,6 +1,10 @@
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
+from rest_framework.authentication import TokenAuthentication, SessionAuthentication
+from rest_framework.authtoken.models import Token
+from django.contrib.auth import authenticate
 from django.utils import timezone
 
 from .models import User, DailyTask, Question, AnswerOption, UserAttempt
@@ -139,3 +143,85 @@ def leaderboard(request):
 def health(request):
     """Health-check endpoint."""
     return Response({'status': 'ok'})
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def auth_register(request):
+    """Register a new user and return an auth token."""
+    username = request.data.get('username')
+    password = request.data.get('password')
+    email = request.data.get('email', '')
+
+    if not username or not password:
+        return Response(
+            {'error': 'username and password are required'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if len(password) < 8:
+        return Response(
+            {'error': 'password must be at least 8 characters'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if User.objects.filter(username=username).exists():
+        return Response(
+            {'error': 'username already taken'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = User.objects.create_user(username=username, password=password, email=email)
+    token, _ = Token.objects.get_or_create(user=user)
+
+    return Response({
+        'token': token.key,
+        'user_id': user.id,
+        'username': user.username,
+    })
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def auth_login(request):
+    """Authenticate a user and return an auth token."""
+    username = request.data.get('username')
+    password = request.data.get('password')
+
+    if not username or not password:
+        return Response(
+            {'error': 'username and password are required'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    user = authenticate(username=username, password=password)
+    if not user:
+        return Response(
+            {'error': 'invalid credentials'},
+            status=status.HTTP_401_UNAUTHORIZED,
+        )
+
+    token, _ = Token.objects.get_or_create(user=user)
+
+    return Response({
+        'token': token.key,
+        'user_id': user.id,
+        'username': user.username,
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def auth_me(request):
+    """Return the authenticated user's profile."""
+    subscription = getattr(request.user, 'subscription', None)
+    plan = subscription.plan if subscription else 'free'
+
+    return Response({
+        'user_id': request.user.id,
+        'username': request.user.username,
+        'current_streak': request.user.current_streak,
+        'last_activity_date': request.user.last_activity_date,
+        'subscription_plan': plan,
+    })
