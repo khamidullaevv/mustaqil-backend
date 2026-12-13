@@ -28,6 +28,7 @@ ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
 # Application definition
 
 INSTALLED_APPS = [
+    'jazzmin',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -133,4 +134,15 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.TokenAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],
+}
+
+# Jazzmin admin UI settings
+JAZZMIN_SETTINGS = {
+    "site_title": "Mustaqil Admin",
+    "site_header": "Mustaqil Startup",
+    "site_brand": "Mustaqil",
+    "welcome_sign": "Welcome to Mustaqil Startup admin panel",
+    "show_sidebar": True,
+    "navigation_expanded": True,
+    "order_with_respect_to": "auth",
 }

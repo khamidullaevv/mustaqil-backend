@@ -387,3 +387,70 @@ class AuthTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertIn('error', response.data)
+
+
+class RegistrationEndpointTests(TestCase):
+    """End-to-end tests for the registration flow."""
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_register_creates_user_and_returns_token(self):
+        """POST /api/auth/register/ creates a user and returns token and user_id."""
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'reguser', 'password': 'password123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('token', response.data)
+        self.assertIn('user_id', response.data)
+        self.assertEqual(response.data['username'], 'reguser')
+
+        # Verify user was actually created
+        self.assertTrue(User.objects.filter(username='reguser').exists())
+
+    def test_register_duplicate_username_fails(self):
+        """POST /api/auth/register/ with same username twice returns 400."""
+        # First registration
+        self.client.post(
+            '/api/auth/register/',
+            data={'username': 'dupuser', 'password': 'password123'},
+            format='json',
+        )
+        # Second registration with same username
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'dupuser', 'password': 'password123'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('error', response.data)
+        self.assertIn('already', response.data['error'].lower())
+
+    def test_register_short_password_fails(self):
+        """POST /api/auth/register/ with password shorter than 8 chars returns 400."""
+        response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'shortpass', 'password': 'short'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('error', response.data)
+
+    def test_register_then_me_endpoint(self):
+        """GET /api/auth/me/ with the registration token returns correct user data."""
+        reg_response = self.client.post(
+            '/api/auth/register/',
+            data={'username': 'meuser', 'password': 'password123'},
+            format='json',
+        )
+        self.assertEqual(reg_response.status_code, status.HTTP_200_OK)
+        token = reg_response.data['token']
+
+        # Use token authentication to access /api/auth/me/
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        response = self.client.get('/api/auth/me/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['username'], 'meuser')
+        self.assertEqual(response.data['user_id'], reg_response.data['user_id'])
