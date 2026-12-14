@@ -5,7 +5,7 @@ from rest_framework.response import Response
 from rest_framework.authentication import TokenAuthentication, SessionAuthentication
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
-from django.db.models import Count
+from django.db.models import Count, Sum, FloatField, ExpressionWrapper, F, Case, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -281,4 +281,139 @@ def select_subject(request, slug):
     return Response({
         'selected': slug,
         'name': subject.name,
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def user_progress(request):
+    """Return per-subject progress for the current user."""
+    user = request.user
+
+    subject_data = (
+        UserAttempt.objects.filter(user=user)
+        .values('question__topic__subject__id', 'question__topic__subject__name')
+        .annotate(
+            total_attempts=Count('id'),
+            correct_attempts=Sum(
+                Case(When(is_correct=True, then=1), default=0, output_field=FloatField())
+            ),
+        )
+        .order_by('question__topic__subject__name')
+    )
+
+    subjects_data = []
+    total_attempts_all = 0
+    total_correct_all = 0
+
+    for sd in subject_data:
+        subject_id = sd['question__topic__subject__id']
+        subject_name = sd['question__topic__subject__name']
+        total = sd['total_attempts']
+        correct = int(sd['correct_attempts'] or 0)
+        accuracy = round(correct / total, 2) if total > 0 else 0.0
+
+        total_attempts_all += total
+        total_correct_all += correct
+
+        # Weak topics: accuracy < 0.5 and attempts >= 2, ordered by accuracy asc, max 3
+        weak_topics_qs = (
+            UserAttempt.objects.filter(
+                user=user,
+                question__topic__subject_id=subject_id,
+            )
+            .values('question__topic__id', 'question__topic__name')
+            .annotate(
+                topic_attempts=Count('id'),
+                topic_correct=Sum(
+                    Case(When(is_correct=True, then=1), default=0, output_field=FloatField())
+                ),
+                topic_accuracy=ExpressionWrapper(
+                    Sum(Case(When(is_correct=True, then=1), default=0, output_field=FloatField()))
+                    / Count('id'),
+                    output_field=FloatField(),
+                ),
+            )
+            .filter(topic_attempts__gte=2, topic_accuracy__lt=0.5)
+            .order_by('topic_accuracy')[:3]
+        )
+
+        weak_topics = [wt['question__topic__name'] for wt in weak_topics_qs]
+
+        subjects_data.append({
+            'subject_id': subject_id,
+            'subject_name': subject_name,
+            'total_attempts': total,
+            'correct_attempts': correct,
+            'accuracy': accuracy,
+            'weak_topics': weak_topics,
+        })
+
+    overall_accuracy = (
+        round(total_correct_all / total_attempts_all, 2) if total_attempts_all > 0 else 0.0
+    )
+
+    return Response({
+        'subjects': subjects_data,
+        'total_attempts': total_attempts_all,
+        'total_correct': total_correct_all,
+        'overall_accuracy': overall_accuracy,
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def user_progress_subject(request, slug):
+    """Return per-subject progress with per-topic breakdown for one subject."""
+    subject = get_object_or_404(Subject, slug=slug)
+    user = request.user
+
+    subject_data = (
+        UserAttempt.objects.filter(user=user, question__topic__subject=subject)
+        .aggregate(
+            total_attempts=Count('id'),
+            correct_attempts=Sum(
+                Case(When(is_correct=True, then=1), default=0, output_field=FloatField())
+            ),
+        )
+    )
+
+    total = subject_data['total_attempts'] or 0
+    correct = int(subject_data['correct_attempts'] or 0)
+    accuracy = round(correct / total, 2) if total > 0 else 0.0
+
+    topic_data = (
+        UserAttempt.objects.filter(user=user, question__topic__subject=subject)
+        .values('question__topic__id', 'question__topic__name')
+        .annotate(
+            topic_attempts=Count('id'),
+            topic_correct=Sum(
+                Case(When(is_correct=True, then=1), default=0, output_field=FloatField())
+            ),
+        )
+        .order_by('question__topic__order')
+    )
+
+    topics = []
+    for td in topic_data:
+        t_attempts = td['topic_attempts']
+        t_correct = int(td['topic_correct'] or 0)
+        t_accuracy = round(t_correct / t_attempts, 2) if t_attempts > 0 else 0.0
+        topics.append({
+            'topic_id': td['question__topic__id'],
+            'topic_name': td['question__topic__name'],
+            'attempts': t_attempts,
+            'correct': t_correct,
+            'accuracy': t_accuracy,
+        })
+
+    return Response({
+        'subject_id': subject.id,
+        'subject_name': subject.name,
+        'total_attempts': total,
+        'correct_attempts': correct,
+        'accuracy': accuracy,
+        'topics': topics,
     })

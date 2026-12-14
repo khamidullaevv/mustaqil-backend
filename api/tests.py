@@ -532,3 +532,97 @@ class SubjectTopicTests(TestCase):
         self.assertIsNotNone(response.data['question'])
         self.assertEqual(response.data['question']['id'], other_question.id)
         self.assertEqual(response.data['question']['text'], 'What is light?')
+
+
+class ProgressTests(TestCase):
+    """Tests for progress endpoints."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='progressuser', password='password123')
+        from rest_framework.authtoken.models import Token
+        token, _ = Token.objects.get_or_create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token.key)
+
+        self.math = Subject.objects.create(name='Matematika', slug='matematika')
+        self.alg = Topic.objects.create(subject=self.math, name='Algebra', order=1)
+        self.geom = Topic.objects.create(subject=self.math, name='Geometriya', order=2)
+        self.phys = Subject.objects.create(name='Fizika', slug='fizika')
+        self.physics_topic = Topic.objects.create(subject=self.phys, name='Mechanics', order=1)
+
+        self.q1 = Question.objects.create(topic=self.alg, text='Q1', difficulty='easy')
+        self.q2 = Question.objects.create(topic=self.alg, text='Q2', difficulty='medium')
+        self.q3 = Question.objects.create(topic=self.geom, text='Q3', difficulty='hard')
+        self.q4 = Question.objects.create(topic=self.physics_topic, text='Q4', difficulty='easy')
+
+        self.correct_opt = AnswerOption.objects.create(question=self.q1, text='A', is_correct=True)
+        self.wrong_opt = AnswerOption.objects.create(question=self.q1, text='B', is_correct=False)
+        AnswerOption.objects.create(question=self.q2, text='C', is_correct=True)
+        AnswerOption.objects.create(question=self.q3, text='D', is_correct=False)
+        AnswerOption.objects.create(question=self.q4, text='E', is_correct=True)
+
+    def _make_attempts(self):
+        UserAttempt.objects.create(user=self.user, question=self.q1, selected_option=self.correct_opt, is_correct=True)
+        UserAttempt.objects.create(user=self.user, question=self.q1, selected_option=self.wrong_opt, is_correct=False)
+        UserAttempt.objects.create(user=self.user, question=self.q2, selected_option=AnswerOption.objects.get(question=self.q2, is_correct=True), is_correct=True)
+        UserAttempt.objects.create(user=self.user, question=self.q2, selected_option=AnswerOption.objects.get(question=self.q2, is_correct=True), is_correct=True)
+        UserAttempt.objects.create(user=self.user, question=self.q3, selected_option=AnswerOption.objects.get(question=self.q3, is_correct=False), is_correct=False)
+        UserAttempt.objects.create(user=self.user, question=self.q3, selected_option=AnswerOption.objects.get(question=self.q3, is_correct=False), is_correct=False)
+        UserAttempt.objects.create(user=self.user, question=self.q3, selected_option=AnswerOption.objects.get(question=self.q3, is_correct=False), is_correct=False)
+        UserAttempt.objects.create(user=self.user, question=self.q4, selected_option=AnswerOption.objects.get(question=self.q4, is_correct=True), is_correct=True)
+
+    def test_progress_with_attempts(self):
+        """GET /api/progress/ returns correct aggregates."""
+        self._make_attempts()
+        response = self.client.get('/api/progress/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('subjects', response.data)
+        self.assertIn('total_attempts', response.data)
+        self.assertIn('total_correct', response.data)
+        self.assertIn('overall_accuracy', response.data)
+
+        self.assertEqual(response.data['total_attempts'], 8)
+        self.assertEqual(response.data['total_correct'], 4)
+        self.assertEqual(response.data['overall_accuracy'], 0.5)
+
+        math_subj = [s for s in response.data['subjects'] if s['subject_name'] == 'Matematika'][0]
+        self.assertEqual(math_subj['subject_id'], self.math.id)
+        self.assertEqual(math_subj['total_attempts'], 7)
+        self.assertEqual(math_subj['correct_attempts'], 3)
+        self.assertEqual(math_subj['accuracy'], 0.43)
+        self.assertIn('Geometriya', math_subj['weak_topics'])
+
+    def test_progress_no_attempts(self):
+        """GET /api/progress/ for user with no attempts returns zeros, 200."""
+        response = self.client.get('/api/progress/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['subjects'], [])
+        self.assertEqual(response.data['total_attempts'], 0)
+        self.assertEqual(response.data['total_correct'], 0)
+        self.assertEqual(response.data['overall_accuracy'], 0.0)
+
+    def test_progress_subject_detail(self):
+        """GET /api/progress/<slug>/ returns per-topic breakdown."""
+        self._make_attempts()
+        response = self.client.get('/api/progress/matematika/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['subject_id'], self.math.id)
+        self.assertEqual(response.data['subject_name'], 'Matematika')
+        self.assertEqual(response.data['total_attempts'], 7)
+        self.assertEqual(response.data['correct_attempts'], 3)
+        self.assertEqual(response.data['accuracy'], 0.43)
+        self.assertIn('topics', response.data)
+        self.assertEqual(len(response.data['topics']), 2)
+        alg_topic = [t for t in response.data['topics'] if t['topic_name'] == 'Algebra'][0]
+        self.assertEqual(alg_topic['attempts'], 4)
+        self.assertEqual(alg_topic['correct'], 3)
+        self.assertEqual(alg_topic['accuracy'], 0.75)
+        geom_topic = [t for t in response.data['topics'] if t['topic_name'] == 'Geometriya'][0]
+        self.assertEqual(geom_topic['attempts'], 3)
+        self.assertEqual(geom_topic['correct'], 0)
+        self.assertEqual(geom_topic['accuracy'], 0.0)
+
+    def test_progress_subject_404(self):
+        """GET /api/progress/<slug>/ returns 404 for unknown slug."""
+        response = self.client.get('/api/progress/nonexistent/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
