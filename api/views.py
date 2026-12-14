@@ -5,9 +5,11 @@ from rest_framework.response import Response
 from rest_framework.authentication import TokenAuthentication, SessionAuthentication
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
+from django.db.models import Count
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from .models import User, DailyTask, Question, AnswerOption, UserAttempt
+from .models import User, DailyTask, Question, AnswerOption, UserAttempt, Subject, Topic
 from .serializers import UserSerializer, DailyTaskSerializer
 from .streak import update_streak
 
@@ -32,7 +34,12 @@ def today_task(request):
     today = timezone.localdate()
     task = DailyTask.objects.filter(user=user, date=today).first()
     if not task:
-        question = Question.objects.order_by('?').first()
+        if user.preferred_subject:
+            question = Question.objects.filter(
+                topic__subject=user.preferred_subject
+            ).order_by('?').first()
+        else:
+            question = Question.objects.order_by('?').first()
         if not question:
             return Response({'detail': 'No questions available yet'}, status=status.HTTP_200_OK)
         task = DailyTask.objects.create(
@@ -224,4 +231,54 @@ def auth_me(request):
         'current_streak': request.user.current_streak,
         'last_activity_date': request.user.last_activity_date,
         'subscription_plan': plan,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def subject_list(request):
+    """Return list of all Subjects with topic_count."""
+    subjects = Subject.objects.annotate(topic_count=Count('topics')).order_by('name')
+    data = [
+        {
+            'id': s.id,
+            'name': s.name,
+            'slug': s.slug,
+            'description': s.description,
+            'topic_count': s.topic_count,
+        }
+        for s in subjects
+    ]
+    return Response({'subjects': data})
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def subject_topics(request, slug):
+    """Return list of Topics for a subject, ordered by order, with question_count."""
+    subject = get_object_or_404(Subject, slug=slug)
+    topics = subject.topics.annotate(question_count=Count('questions')).order_by('order')
+    data = [
+        {
+            'id': t.id,
+            'name': t.name,
+            'order': t.order,
+            'question_count': t.question_count,
+        }
+        for t in topics
+    ]
+    return Response({'topics': data})
+
+
+@api_view(['POST'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def select_subject(request, slug):
+    """Set current user's preferred_subject."""
+    subject = get_object_or_404(Subject, slug=slug)
+    request.user.preferred_subject = subject
+    request.user.save(update_fields=['preferred_subject'])
+    return Response({
+        'selected': slug,
+        'name': subject.name,
     })

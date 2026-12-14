@@ -6,6 +6,13 @@ class User(AbstractUser):
     """Custom user model with streak tracking fields."""
     current_streak = models.IntegerField(default=0)
     last_activity_date = models.DateField(null=True, blank=True)
+    preferred_subject = models.ForeignKey(
+        'Subject',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='users_with_preference',
+    )
 
     def __str__(self):
         return self.username

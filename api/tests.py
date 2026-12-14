@@ -454,3 +454,81 @@ class RegistrationEndpointTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['username'], 'meuser')
         self.assertEqual(response.data['user_id'], reg_response.data['user_id'])
+
+
+class SubjectTopicTests(TestCase):
+    """Tests for subjects and topics endpoints."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.subject = Subject.objects.create(name='Math', slug='math', description='Mathematics')
+        self.topic1 = Topic.objects.create(subject=self.subject, name='Algebra', order=1)
+        self.topic2 = Topic.objects.create(subject=self.subject, name='Geometry', order=2)
+        Question.objects.create(topic=self.topic1, text='What is 2+2?', difficulty='easy')
+        Question.objects.create(topic=self.topic1, text='What is 3+3?', difficulty='medium')
+        Question.objects.create(topic=self.topic2, text='Area of circle?', difficulty='hard')
+
+    def test_subject_list_returns_topic_count(self):
+        """GET /api/subjects/ returns subjects with topic_count annotated."""
+        response = self.client.get('/api/subjects/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('subjects', response.data)
+        self.assertEqual(len(response.data['subjects']), 1)
+        s = response.data['subjects'][0]
+        self.assertEqual(s['id'], self.subject.id)
+        self.assertEqual(s['name'], 'Math')
+        self.assertEqual(s['slug'], 'math')
+        self.assertEqual(s['description'], 'Mathematics')
+        self.assertEqual(s['topic_count'], 2)
+
+    def test_subject_topics_returns_question_count(self):
+        """GET /api/subjects/<slug>/topics/ returns topics with question_count."""
+        response = self.client.get('/api/subjects/math/topics/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('topics', response.data)
+        self.assertEqual(len(response.data['topics']), 2)
+        t1 = response.data['topics'][0]
+        self.assertEqual(t1['id'], self.topic1.id)
+        self.assertEqual(t1['name'], 'Algebra')
+        self.assertEqual(t1['order'], 1)
+        self.assertEqual(t1['question_count'], 2)
+        t2 = response.data['topics'][1]
+        self.assertEqual(t2['name'], 'Geometry')
+        self.assertEqual(t2['question_count'], 1)
+
+    def test_subject_topics_404_for_nonexistent_slug(self):
+        """GET /api/subjects/<slug>/topics/ returns 404 for non-existent slug."""
+        response = self.client.get('/api/subjects/nonexistent/topics/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_select_subject_sets_preference_and_affects_today_task(self):
+        """POST /api/subjects/<slug>/select/ sets preferred_subject; today's task uses it."""
+        # Create another subject with a different question
+        other_subject = Subject.objects.create(name='Science', slug='science')
+        other_topic = Topic.objects.create(subject=other_subject, name='Physics', order=1)
+        other_question = Question.objects.create(
+            topic=other_topic, text='What is light?', difficulty='medium'
+        )
+
+        # Register/authenticate a user
+        user = User.objects.create_user(username='subuser', password='password123')
+        from rest_framework.authtoken.models import Token
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token.key)
+
+        # Select the science subject
+        response = self.client.post('/api/subjects/science/select/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['selected'], 'science')
+        self.assertEqual(response.data['name'], 'Science')
+
+        # Verify user preference is set
+        user.refresh_from_db()
+        self.assertEqual(user.preferred_subject, other_subject)
+
+        # Today's task should come from the preferred subject
+        response = self.client.get('/api/tasks/today/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNotNone(response.data['question'])
+        self.assertEqual(response.data['question']['id'], other_question.id)
+        self.assertEqual(response.data['question']['text'], 'What is light?')
