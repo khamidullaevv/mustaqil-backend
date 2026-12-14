@@ -626,3 +626,83 @@ class ProgressTests(TestCase):
         """GET /api/progress/<slug>/ returns 404 for unknown slug."""
         response = self.client.get('/api/progress/nonexistent/')
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class SecurityTests(TestCase):
+    """Security-focused tests."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='secuser', password='password123')
+        self.other_user = User.objects.create_user(username='othersecuser', password='password123')
+        from rest_framework.authtoken.models import Token
+        token, _ = Token.objects.get_or_create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token.key)
+
+        # Set up subject, topic, question for task tests
+        self.subject = Subject.objects.create(name='Math', slug='math')
+        self.topic = Topic.objects.create(subject=self.subject, name='Algebra', order=1)
+        self.question = Question.objects.create(
+            topic=self.topic, text='What is 2+2?', difficulty='easy'
+        )
+        self.correct_opt = AnswerOption.objects.create(
+            question=self.question, text='4', is_correct=True
+        )
+        self.wrong_opt = AnswerOption.objects.create(
+            question=self.question, text='3', is_correct=False
+        )
+
+    def test_today_task_response_no_is_correct(self):
+        """GET /api/tasks/today/ response must NOT contain 'is_correct' anywhere."""
+        DailyTask.objects.create(
+            user=self.user,
+            date=timezone.localdate(),
+            question=self.question,
+            completed=False,
+        )
+        response = self.client.get('/api/tasks/today/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        response_str = str(response.data)
+        self.assertNotIn('is_correct', response_str)
+
+    def test_user_cannot_access_other_users_progress(self):
+        """GET /api/progress/ returns only the current user's data."""
+        # Create attempts for the other user
+        other_subject = Subject.objects.create(name='Science', slug='science')
+        other_topic = Topic.objects.create(subject=other_subject, name='Physics', order=1)
+        other_question = Question.objects.create(
+            topic=other_topic, text='Q', difficulty='easy'
+        )
+        AnswerOption.objects.create(
+            question=other_question, text='A', is_correct=True
+        )
+        UserAttempt.objects.create(
+            user=self.other_user,
+            question=other_question,
+            selected_option=AnswerOption.objects.get(question=other_question, is_correct=True),
+            is_correct=True,
+        )
+
+        response = self.client.get('/api/progress/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        # Current user has no attempts, so empty subjects and zeros
+        self.assertEqual(response.data['subjects'], [])
+        self.assertEqual(response.data['total_attempts'], 0)
+        self.assertEqual(response.data['total_correct'], 0)
+        self.assertEqual(response.data['overall_accuracy'], 0.0)
+
+    def test_complete_task_invalid_option_returns_400(self):
+        """POST /api/tasks/complete/ with invalid selected_option_id returns 400, not 500."""
+        DailyTask.objects.create(
+            user=self.user,
+            date=timezone.localdate(),
+            question=self.question,
+            completed=False,
+        )
+        response = self.client.post(
+            '/api/tasks/complete/',
+            data={'selected_option_id': 99999},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('error', response.data)

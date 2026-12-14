@@ -106,7 +106,10 @@ def complete_task(request):
                 is_correct=is_correct,
             )
         except AnswerOption.DoesNotExist:
-            pass
+            return Response(
+                {'error': 'Invalid selected_option_id for this question'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     task.completed = True
     task.save(update_fields=['completed'])
