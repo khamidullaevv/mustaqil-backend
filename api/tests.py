@@ -334,11 +334,12 @@ class AuthTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('token', response.data)
         self.assertEqual(response.data['username'], 'newuser')
-        self.assertEqual(response.data['user_id'], 1)
+        self.assertIn('user_id', response.data)
 
-        # Verify token exists in DB
+        # Verify token exists in DB and user_id matches
         from rest_framework.authtoken.models import Token
         user = User.objects.get(username='newuser')
+        self.assertEqual(user.id, response.data['user_id'])
         self.assertEqual(Token.objects.get(user=user).key, response.data['token'])
 
     def test_register_duplicate_username_fails(self):

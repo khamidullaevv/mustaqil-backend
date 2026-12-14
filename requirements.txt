@@ -4,3 +4,4 @@ django-environ>=0.12
 whitenoise>=6.12
 psycopg2-binary>=2.9.9
 django-jazzmin>=3.1.0
+gunicorn>=22.0.0
