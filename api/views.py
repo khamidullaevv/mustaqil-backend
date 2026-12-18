@@ -14,6 +14,41 @@ from .serializers import UserSerializer, DailyTaskSerializer
 from .streak import update_streak
 
 
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def root(request):
+    """API root — lists available endpoints."""
+    return Response({
+        'name': 'Mustaqil Backend API',
+        'version': '1.0.0',
+        'endpoints': {
+            'auth': {
+                'register': '/api/auth/register/',
+                'login': '/api/auth/login/',
+                'me': '/api/auth/me/',
+            },
+            'subjects': {
+                'list': '/api/subjects/',
+                'topics': '/api/subjects/<slug>/topics/',
+                'select': '/api/subjects/<slug>/select/',
+            },
+            'progress': {
+                'list': '/api/progress/',
+                'detail': '/api/progress/<slug>/',
+            },
+            'tasks': {
+                'today': '/api/tasks/today/',
+                'complete': '/api/tasks/complete/',
+            },
+            'streak': {
+                'complete': '/api/streak/complete/',
+            },
+            'leaderboard': '/api/leaderboard/',
+            'health': '/api/health/',
+        },
+    })
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def streak_complete(request):
