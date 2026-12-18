@@ -129,6 +129,10 @@ X_FRAME_OPTIONS = 'DENY'
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# For an API backend, require exact URL matches (all our URLs end with /).
+# This prevents 500 errors when POSTing to URLs without trailing slashes.
+APPEND_SLASH = False
+
 # Django REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
