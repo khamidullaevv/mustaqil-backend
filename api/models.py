@@ -49,6 +49,7 @@ class Subject(models.Model):
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True)
     description = models.TextField(blank=True)
+    image = models.ImageField(upload_to='subjects/', null=True, blank=True)
 
     class Meta:
         ordering = ['name']
@@ -66,6 +67,7 @@ class Topic(models.Model):
     )
     name = models.CharField(max_length=100)
     order = models.PositiveIntegerField(default=0)
+    image = models.ImageField(upload_to='topics/', null=True, blank=True)
 
     class Meta:
         unique_together = ('subject', 'name')
@@ -252,3 +254,25 @@ class TopicMastery(models.Model):
 
     def __str__(self):
         return f'{self.user.username} - {self.topic.name} - {self.attempts} attempts, {self.correct} correct'
+
+
+class UserProfile(models.Model):
+    """User profile with avatar and customization."""
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='profile',
+    )
+    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True)
+    bio = models.TextField(max_length=500, blank=True)
+    display_name = models.CharField(max_length=100, blank=True)
+    theme_preference = models.CharField(
+        max_length=20,
+        choices=[('light', 'Light'), ('dark', 'Dark'), ('system', 'System')],
+        default='system',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.user.username} profile'

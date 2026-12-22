@@ -154,6 +154,10 @@ SPECTACULAR_SETTINGS = {
     'SERVE_INCLUDE_SCHEMA': False,
 }
 
+# Media files
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
 # Jazzmin admin UI settings
 JAZZMIN_SETTINGS = {
     "site_title": "Mustaqil Admin",

@@ -11,6 +11,7 @@ from .models import (
     Order,
     DailyTask,
     User,
+    UserProfile,
 )
 
 
@@ -77,3 +78,10 @@ class DailyTaskAdmin(admin.ModelAdmin):
     list_display = ('id', 'user', 'date', 'completed')
     list_filter = ('completed', 'date')
     search_fields = ('user__username',)
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'display_name', 'theme_preference')
+    list_filter = ('theme_preference',)
+    search_fields = ('user__username', 'display_name')

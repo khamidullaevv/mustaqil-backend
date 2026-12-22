@@ -9,8 +9,8 @@ from django.db.models import Count, Sum, FloatField, ExpressionWrapper, F, Case,
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from .models import User, DailyTask, Question, AnswerOption, UserAttempt, Subject, Topic, UserDailyStats, TopicMastery
-from .serializers import UserSerializer, DailyTaskSerializer
+from .models import User, DailyTask, Question, AnswerOption, UserAttempt, Subject, Topic, UserDailyStats, TopicMastery, UserProfile
+from .serializers import UserSerializer, DailyTaskSerializer, UserProfileSerializer
 from .streak import update_streak
 
 
@@ -253,6 +253,50 @@ def auth_login(request):
         'user_id': user.id,
         'username': user.username,
     })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def profile(request):
+    """Return the authenticated user's profile."""
+    user = request.user
+    profile, created = user.profile.get_or_create()
+    serializer = UserProfileSerializer(profile)
+    return Response({
+        'user_id': user.id,
+        'username': user.username,
+        'email': user.email,
+        'avatar_url': request.build_absolute_uri(profile.avatar.url) if profile.avatar else None,
+        'bio': profile.bio,
+        'display_name': profile.display_name,
+        'theme_preference': profile.theme_preference,
+        'current_streak': request.user.current_streak,
+        'subscription_plan': getattr(user.subscription, 'plan', 'free') if hasattr(user, 'subscription') else 'free',
+    })
+
+
+@api_view(['PATCH'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def profile_update(request):
+    """Update the authenticated user's profile."""
+    profile, created = request.user.profile.get_or_create()
+    serializer = UserProfileSerializer(profile, data=request.data, partial=True)
+    if serializer.is_valid():
+        serializer.save()
+        return Response({
+            'user_id': request.user.id,
+            'username': request.user.username,
+            'email': request.user.email,
+            'avatar_url': request.build_absolute_uri(profile.avatar.url) if profile.avatar else None,
+            'bio': profile.bio,
+            'display_name': profile.display_name,
+            'theme_preference': profile.theme_preference,
+            'current_streak': request.user.current_streak,
+            'subscription_plan': getattr(user.subscription, 'plan', 'free') if hasattr(user, 'subscription') else 'free',
+        })
+    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
 @api_view(['GET'])
