@@ -29,4 +29,8 @@ urlpatterns = [
     path('leaderboard', views.leaderboard, name='leaderboard-noslash'),
     path('health/', views.health, name='health'),
     path('health', views.health, name='health-noslash'),
+    path('stats/overview/', views.stats_overview, name='stats-overview'),
+    path('stats/weak-topics/', views.stats_weak_topics, name='stats-weak-topics'),
+    path('stats/strong-topics/', views.stats_strong_topics, name='stats-strong-topics'),
+    path('stats/streak-history/', views.stats_streak_history, name='stats-streak-history'),
 ]

@@ -206,3 +206,49 @@ class Order(models.Model):
 
     def __str__(self):
         return f'{self.user.username} - {self.amount} - {self.status}'
+
+
+class UserDailyStats(models.Model):
+    """Daily streak and question statistics for a user."""
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='daily_stats',
+    )
+    date = models.DateField()
+    questions_answered = models.PositiveIntegerField(default=0)
+    correct_answers = models.PositiveIntegerField(default=0)
+    streak_at_end_of_day = models.PositiveIntegerField(default=0)
+    time_spent_seconds = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = ('user', 'date')
+        ordering = ['date']
+
+    def __str__(self):
+        return f'{self.user.username} - {self.date} - Q:{self.questions_answered} C:{self.correct_answers}'
+
+
+class TopicMastery(models.Model):
+    """Per-topic mastery tracking for a user."""
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='topic_mastery',
+    )
+    topic = models.ForeignKey(
+        Topic,
+        on_delete=models.CASCADE,
+        related_name='mastery_records',
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    correct = models.PositiveIntegerField(default=0)
+    accuracy = models.FloatField(default=0.0)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ('user', 'topic')
+        ordering = ['accuracy']
+
+    def __str__(self):
+        return f'{self.user.username} - {self.topic.name} - {self.attempts} attempts, {self.correct} correct'

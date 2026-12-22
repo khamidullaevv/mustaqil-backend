@@ -9,7 +9,7 @@ from django.db.models import Count, Sum, FloatField, ExpressionWrapper, F, Case,
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from .models import User, DailyTask, Question, AnswerOption, UserAttempt, Subject, Topic
+from .models import User, DailyTask, Question, AnswerOption, UserAttempt, Subject, Topic, UserDailyStats, TopicMastery
 from .serializers import UserSerializer, DailyTaskSerializer
 from .streak import update_streak
 
@@ -270,6 +270,153 @@ def auth_me(request):
         'last_activity_date': request.user.last_activity_date,
         'subscription_plan': plan,
     })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def stats_overview(request):
+    """Return overall statistics for the current user."""
+    user = request.user
+    today = timezone.localdate()
+    thirty_days_ago = today - timezone.timedelta(days=29)
+
+    # Total counts from UserAttempt
+    total_attempts = UserAttempt.objects.filter(user=user).count()
+    total_correct = UserAttempt.objects.filter(user=user, is_correct=True).count()
+    overall_accuracy = round(total_correct / total_attempts, 2) if total_attempts > 0 else 0.0
+
+    # Daily stats for last 30 days
+    daily_stats_qs = (
+        UserDailyStats.objects.filter(user=user, date__range=[thirty_days_ago, today])
+        .order_by('date')
+    )
+    daily_stats = [
+        {
+            'date': str(ds.date),
+            'questions': ds.questions_answered,
+            'correct': ds.correct_answers,
+            'streak': ds.streak_at_end_of_day,
+        }
+        for ds in daily_stats_qs
+    ]
+
+    # Topic mastery ordered by accuracy ascending (weakest first)
+    topic_mastery_qs = (
+        TopicMastery.objects.filter(user=user, attempts__gt=0)
+        .select_related('topic')
+        .order_by('accuracy')
+    )
+    topic_mastery = [
+        {
+            'topic_id': tm.topic.id,
+            'topic_name': tm.topic.name,
+            'attempts': tm.attempts,
+            'correct': tm.correct,
+            'accuracy': tm.accuracy,
+        }
+        for tm in topic_mastery_qs
+    ]
+
+    return Response({
+        'total_questions': total_attempts,
+        'total_correct': total_correct,
+        'overall_accuracy': overall_accuracy,
+        'current_streak': user.current_streak,
+        'longest_streak': max(
+            [ds.streak_at_end_of_day for ds in daily_stats_qs],
+            default=0,
+        ),
+        'total_time_spent_minutes': sum(
+            ds.time_spent_seconds for ds in daily_stats_qs
+        ) // 60,
+        'daily_stats': daily_stats,
+        'topic_mastery': topic_mastery,
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def stats_weak_topics(request):
+    """Return weak topics: accuracy < 0.6 and attempts >= 3, ordered by accuracy asc, limit 5."""
+    user = request.user
+    weak_topics_qs = (
+        TopicMastery.objects.filter(
+            user=user,
+            attempts__gte=3,
+            accuracy__lt=0.6,
+        )
+        .select_related('topic')
+        .order_by('accuracy')[:5]
+    )
+    data = [
+        {
+            'topic_id': tm.topic.id,
+            'topic_name': tm.topic.name,
+            'attempts': tm.attempts,
+            'correct': tm.correct,
+            'accuracy': tm.accuracy,
+        }
+        for tm in weak_topics_qs
+    ]
+    return Response({'weak_topics': data})
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def stats_strong_topics(request):
+    """Return strong topics: accuracy >= 0.8 and attempts >= 3, ordered by accuracy desc, limit 5."""
+    user = request.user
+    strong_topics_qs = (
+        TopicMastery.objects.filter(
+            user=user,
+            attempts__gte=3,
+            accuracy__gte=0.8,
+        )
+        .select_related('topic')
+        .order_by('-accuracy')[:5]
+    )
+    data = [
+        {
+            'topic_id': tm.topic.id,
+            'topic_name': tm.topic.name,
+            'attempts': tm.attempts,
+            'correct': tm.correct,
+            'accuracy': tm.accuracy,
+        }
+        for tm in strong_topics_qs
+    ]
+    return Response({'strong_topics': data})
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def stats_streak_history(request):
+    """Return last 90 days of streak_at_end_of_day from UserDailyStats."""
+    user = request.user
+    today = timezone.localdate()
+    ninety_days_ago = today - timezone.timedelta(days=89)
+
+    # Get all daily stats for the last 90 days
+    stats_map = {
+        ds.date: ds.streak_at_end_of_day
+        for ds in UserDailyStats.objects.filter(
+            user=user, date__range=[ninety_days_ago, today]
+        )
+    }
+
+    history = []
+    for i in range(90):
+        day = ninety_days_ago + timezone.timedelta(days=i)
+        history.append({
+            'date': str(day),
+            'streak': stats_map.get(day, 0),
+        })
+
+    return Response({'streak_history': history})
 
 
 @api_view(['GET'])

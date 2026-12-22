@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 from api.streak import update_streak
-from api.models import DailyTask, Subject, Topic, Question, AnswerOption, UserAttempt
+from api.models import DailyTask, Subject, Topic, Question, AnswerOption, UserAttempt, UserDailyStats, TopicMastery
 
 User = get_user_model()
 
@@ -707,3 +707,193 @@ class SecurityTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('error', response.data)
+
+
+class StatsTests(TestCase):
+    """Tests for statistics endpoints."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='statsuser', password='password123')
+        from rest_framework.authtoken.models import Token
+        token, _ = Token.objects.get_or_create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token.key)
+
+        self.math = Subject.objects.create(name='Math', slug='math')
+        self.alg = Topic.objects.create(subject=self.math, name='Algebra', order=1)
+        self.geom = Topic.objects.create(subject=self.math, name='Geometry', order=2)
+        self.calc = Topic.objects.create(subject=self.math, name='Calculus', order=3)
+
+        self.q1 = Question.objects.create(topic=self.alg, text='Q1', difficulty='easy')
+        self.q2 = Question.objects.create(topic=self.alg, text='Q2', difficulty='medium')
+        self.q3 = Question.objects.create(topic=self.geom, text='Q3', difficulty='hard')
+        self.q4 = Question.objects.create(topic=self.calc, text='Q4', difficulty='easy')
+
+        self.correct_opt_q1 = AnswerOption.objects.create(question=self.q1, text='A', is_correct=True)
+        self.wrong_opt_q1 = AnswerOption.objects.create(question=self.q1, text='B', is_correct=False)
+        AnswerOption.objects.create(question=self.q2, text='C', is_correct=True)
+        AnswerOption.objects.create(question=self.q3, text='D', is_correct=False)
+        AnswerOption.objects.create(question=self.q4, text='E', is_correct=True)
+
+    def _create_attempt(self, question, option, is_correct):
+        return UserAttempt.objects.create(
+            user=self.user,
+            question=question,
+            selected_option=option,
+            is_correct=is_correct,
+        )
+
+    def test_user_attempt_updates_daily_stats_and_topic_mastery(self):
+        """Creating a UserAttempt updates UserDailyStats and TopicMastery via signal."""
+        today = timezone.localdate()
+        self.assertFalse(UserDailyStats.objects.filter(user=self.user, date=today).exists())
+        self.assertFalse(TopicMastery.objects.filter(user=self.user).exists())
+
+        self._create_attempt(self.q1, self.correct_opt_q1, True)
+        self._create_attempt(self.q1, self.wrong_opt_q1, False)
+
+        daily_stat = UserDailyStats.objects.get(user=self.user, date=today)
+        self.assertEqual(daily_stat.questions_answered, 2)
+        self.assertEqual(daily_stat.correct_answers, 1)
+        self.assertEqual(daily_stat.streak_at_end_of_day, self.user.current_streak)
+
+        mastery = TopicMastery.objects.get(user=self.user, topic=self.alg)
+        self.assertEqual(mastery.attempts, 2)
+        self.assertEqual(mastery.correct, 1)
+        self.assertEqual(mastery.accuracy, 0.5)
+        self.assertIsNotNone(mastery.last_attempt_at)
+
+    def test_stats_overview(self):
+        """GET /api/stats/overview/ returns correct totals and 30-day daily_stats."""
+        today = timezone.localdate()
+        attempts_data = [
+            (self.q1, self.correct_opt_q1, True),
+            (self.q1, self.wrong_opt_q1, False),
+            (self.q2, AnswerOption.objects.get(question=self.q2, is_correct=True), True),
+            (self.q2, AnswerOption.objects.get(question=self.q2, is_correct=True), True),
+            (self.q3, AnswerOption.objects.get(question=self.q3, is_correct=False), False),
+            (self.q3, AnswerOption.objects.get(question=self.q3, is_correct=False), False),
+            (self.q4, AnswerOption.objects.get(question=self.q4, is_correct=True), True),
+            (self.q4, AnswerOption.objects.get(question=self.q4, is_correct=True), True),
+        ]
+        for q, opt, correct in attempts_data:
+            UserAttempt.objects.create(
+                user=self.user, question=q, selected_option=opt, is_correct=correct,
+            )
+
+        response = self.client.get('/api/stats/overview/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['total_questions'], 8)
+        self.assertEqual(response.data['total_correct'], 5)
+        self.assertEqual(response.data['overall_accuracy'], 0.62)
+        self.assertEqual(response.data['current_streak'], self.user.current_streak)
+        self.assertIn('daily_stats', response.data)
+        self.assertIn('topic_mastery', response.data)
+        self.assertEqual(len(response.data['daily_stats']), 1)
+        today_entry = response.data['daily_stats'][-1]
+        self.assertEqual(today_entry['date'], str(today))
+        self.assertEqual(today_entry['questions'], 8)
+        self.assertEqual(today_entry['correct'], 5)
+        self.assertEqual(len(response.data['topic_mastery']), 3)
+        self.assertEqual(response.data['topic_mastery'][0]['topic_name'], 'Geometry')
+        self.assertEqual(response.data['topic_mastery'][0]['accuracy'], 0.0)
+        self.assertEqual(response.data['topic_mastery'][-1]['topic_name'], 'Calculus')
+        self.assertEqual(response.data['topic_mastery'][-1]['accuracy'], 1.0)
+
+    def test_stats_weak_topics(self):
+        """GET /api/stats/weak-topics/ returns topics with accuracy < 0.6 and attempts >= 3."""
+        for _ in range(3):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q3,
+                selected_option=AnswerOption.objects.get(question=self.q3, is_correct=False),
+                is_correct=False,
+            )
+        UserAttempt.objects.create(
+            user=self.user, question=self.q1,
+            selected_option=self.correct_opt_q1, is_correct=True,
+        )
+        for _ in range(4):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q1,
+                selected_option=self.wrong_opt_q1, is_correct=False,
+            )
+        for _ in range(2):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q4,
+                selected_option=AnswerOption.objects.get(question=self.q4, is_correct=True),
+                is_correct=True,
+            )
+
+        response = self.client.get('/api/stats/weak-topics/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('weak_topics', response.data)
+        weak_topic_names = [t['topic_name'] for t in response.data['weak_topics']]
+        self.assertIn('Geometry', weak_topic_names)
+        self.assertIn('Algebra', weak_topic_names)
+        self.assertNotIn('Calculus', weak_topic_names)
+        for t in response.data['weak_topics']:
+            self.assertLess(t['accuracy'], 0.6)
+            self.assertGreaterEqual(t['attempts'], 3)
+
+    def test_stats_strong_topics(self):
+        """GET /api/stats/strong-topics/ returns topics with accuracy >= 0.8 and attempts >= 3."""
+        for _ in range(2):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q4,
+                selected_option=AnswerOption.objects.get(question=self.q4, is_correct=True),
+                is_correct=True,
+            )
+        correct_opt_q3 = AnswerOption.objects.create(
+            question=self.q3, text='Correct', is_correct=True
+        )
+        for _ in range(5):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q1,
+                selected_option=self.correct_opt_q1, is_correct=True,
+            )
+        UserAttempt.objects.create(
+            user=self.user, question=self.q3,
+            selected_option=correct_opt_q3, is_correct=True,
+        )
+        for _ in range(4):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q3,
+                selected_option=AnswerOption.objects.get(question=self.q3, is_correct=False),
+                is_correct=False,
+            )
+
+        response = self.client.get('/api/stats/strong-topics/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('strong_topics', response.data)
+        strong_topic_names = [t['topic_name'] for t in response.data['strong_topics']]
+        self.assertIn('Algebra', strong_topic_names)
+        self.assertNotIn('Calculus', strong_topic_names)
+        self.assertNotIn('Geometry', strong_topic_names)
+        for t in response.data['strong_topics']:
+            self.assertGreaterEqual(t['accuracy'], 0.8)
+            self.assertGreaterEqual(t['attempts'], 3)
+
+    def test_stats_streak_history_90_days(self):
+        """GET /api/stats/streak-history/ returns 90 entries with zeros for missing days."""
+        today = timezone.localdate()
+        UserDailyStats.objects.create(
+            user=self.user, date=today,
+            questions_answered=1, correct_answers=1,
+            streak_at_end_of_day=5, time_spent_seconds=100,
+        )
+        yesterday = today - timezone.timedelta(days=1)
+        UserDailyStats.objects.create(
+            user=self.user, date=yesterday,
+            questions_answered=2, correct_answers=1,
+            streak_at_end_of_day=4, time_spent_seconds=200,
+        )
+
+        response = self.client.get('/api/stats/streak-history/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('streak_history', response.data)
+        self.assertEqual(len(response.data['streak_history']), 90)
+        self.assertEqual(response.data['streak_history'][-1]['date'], str(today))
+        self.assertEqual(response.data['streak_history'][-1]['streak'], 5)
+        self.assertEqual(response.data['streak_history'][-2]['date'], str(yesterday))
+        self.assertEqual(response.data['streak_history'][-2]['streak'], 4)
+        self.assertEqual(response.data['streak_history'][0]['streak'], 0)
