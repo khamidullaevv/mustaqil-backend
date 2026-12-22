@@ -33,4 +33,8 @@ urlpatterns = [
     path('stats/weak-topics/', views.stats_weak_topics, name='stats-weak-topics'),
     path('stats/strong-topics/', views.stats_strong_topics, name='stats-strong-topics'),
     path('stats/streak-history/', views.stats_streak_history, name='stats-streak-history'),
+    path('charts/accuracy-over-time/', views.charts_accuracy_over_time, name='charts-accuracy-over-time'),
+    path('charts/topic-accuracy/', views.charts_topic_accuracy, name='charts-topic-accuracy'),
+    path('charts/streak-calendar/', views.charts_streak_calendar, name='charts-streak-calendar'),
+    path('charts/subject-breakdown/', views.charts_subject_breakdown, name='charts-subject-breakdown'),
 ]

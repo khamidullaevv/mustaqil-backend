@@ -897,3 +897,65 @@ class StatsTests(TestCase):
         self.assertEqual(response.data['streak_history'][-2]['date'], str(yesterday))
         self.assertEqual(response.data['streak_history'][-2]['streak'], 4)
         self.assertEqual(response.data['streak_history'][0]['streak'], 0)
+
+    def test_accuracy_over_time_returns_30_labels(self):
+        """GET /api/charts/accuracy-over-time/ returns 30 labels and 2 datasets."""
+        today = timezone.localdate()
+        # Create daily stats for 3 distinct days within the last 30 days
+        for i in range(3):
+            day = today - timezone.timedelta(days=i)
+            UserDailyStats.objects.create(
+                user=self.user, date=day,
+                questions_answered=10, correct_answers=7,
+                streak_at_end_of_day=i + 1, time_spent_seconds=300,
+            )
+
+        response = self.client.get('/api/charts/accuracy-over-time/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('labels', response.data)
+        self.assertIn('datasets', response.data)
+        self.assertEqual(len(response.data['labels']), 30)
+        self.assertEqual(len(response.data['datasets']), 2)
+        self.assertEqual(response.data['datasets'][0]['label'], 'Accuracy')
+        self.assertEqual(response.data['datasets'][1]['label'], 'Questions')
+        self.assertEqual(len(response.data['datasets'][0]['data']), 30)
+        self.assertEqual(len(response.data['datasets'][1]['data']), 30)
+        # Today's accuracy should be 0.7 (7/10)
+        today_entry_idx = response.data['labels'].index(str(today))
+        self.assertEqual(response.data['datasets'][0]['data'][today_entry_idx], 0.7)
+        self.assertEqual(response.data['datasets'][1]['data'][today_entry_idx], 10)
+
+    def test_subject_breakdown_returns_correct_counts(self):
+        """GET /api/charts/subject-breakdown/ returns correct counts per subject."""
+        # Create a separate physics subject for q4's attempts
+        physics_subject = Subject.objects.create(name='Physics', slug='physics')
+        physics_topic = Topic.objects.create(subject=physics_subject, name='Mechanics', order=1)
+        physics_question = Question.objects.create(
+            topic=physics_topic, text='What is light?', difficulty='easy'
+        )
+        AnswerOption.objects.create(question=physics_question, text='A', is_correct=True)
+
+        # Create attempts: Math: 5, Physics: 3
+        for _ in range(5):
+            UserAttempt.objects.create(
+                user=self.user, question=self.q1,
+                selected_option=self.correct_opt_q1, is_correct=True,
+            )
+        for _ in range(3):
+            UserAttempt.objects.create(
+                user=self.user, question=physics_question,
+                selected_option=AnswerOption.objects.get(question=physics_question, is_correct=True),
+                is_correct=True,
+            )
+
+        response = self.client.get('/api/charts/subject-breakdown/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('labels', response.data)
+        self.assertIn('datasets', response.data)
+        self.assertEqual(len(response.data['datasets']), 1)
+        self.assertEqual(len(response.data['labels']), 2)
+        # Math has 5 attempts, Physics has 3
+        math_idx = response.data['labels'].index('Math')
+        self.assertEqual(response.data['datasets'][0]['data'][math_idx], 5)
+        physics_idx = response.data['labels'].index('Physics')
+        self.assertEqual(response.data['datasets'][0]['data'][physics_idx], 3)

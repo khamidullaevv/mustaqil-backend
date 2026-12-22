@@ -420,6 +420,133 @@ def stats_streak_history(request):
 
 
 @api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def charts_accuracy_over_time(request):
+    """Return Chart.js-ready accuracy over last 30 days."""
+    user = request.user
+    today = timezone.localdate()
+    thirty_days_ago = today - timezone.timedelta(days=29)
+
+    stats_map = {
+        ds.date: ds
+        for ds in UserDailyStats.objects.filter(
+            user=user, date__range=[thirty_days_ago, today]
+        )
+    }
+
+    labels = []
+    accuracy_data = []
+    questions_data = []
+    for i in range(30):
+        day = thirty_days_ago + timezone.timedelta(days=i)
+        labels.append(str(day))
+        ds = stats_map.get(day)
+        if ds and ds.questions_answered > 0:
+            acc = round(ds.correct_answers / ds.questions_answered, 2)
+        else:
+            acc = 0.0
+        accuracy_data.append(acc)
+        questions_data.append(ds.questions_answered if ds else 0)
+
+    return Response({
+        'labels': labels,
+        'datasets': [
+            {'label': 'Accuracy', 'data': accuracy_data},
+            {'label': 'Questions', 'data': questions_data},
+        ],
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def charts_topic_accuracy(request):
+    """Return Chart.js-ready topic accuracy bar chart data."""
+    user = request.user
+    topic_mastery_qs = (
+        TopicMastery.objects.filter(user=user, attempts__gt=0)
+        .select_related('topic')
+        .order_by('-accuracy')
+    )
+    labels = []
+    data = []
+    for tm in topic_mastery_qs:
+        labels.append(tm.topic.name)
+        data.append(tm.accuracy)
+
+    return Response({
+        'labels': labels,
+        'datasets': [
+            {'label': 'Accuracy', 'data': data},
+        ],
+    })
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def charts_streak_calendar(request):
+    """Return calendar heatmap data for last 90 days."""
+    user = request.user
+    today = timezone.localdate()
+    ninety_days_ago = today - timezone.timedelta(days=89)
+
+    stats_map = {
+        ds.date: ds.streak_at_end_of_day
+        for ds in UserDailyStats.objects.filter(
+            user=user, date__range=[ninety_days_ago, today]
+        )
+    }
+
+    days = []
+    for i in range(90):
+        day = ninety_days_ago + timezone.timedelta(days=i)
+        streak = stats_map.get(day, 0)
+        if streak == 0:
+            level = 0
+        elif streak <= 3:
+            level = 1
+        elif streak <= 7:
+            level = 2
+        else:
+            level = 3
+        days.append({
+            'date': str(day),
+            'count': streak,
+            'level': level,
+        })
+
+    return Response({'days': days})
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def charts_subject_breakdown(request):
+    """Return doughnut-ready subject breakdown data."""
+    user = request.user
+    subject_data = (
+        UserAttempt.objects.filter(user=user)
+        .values('question__topic__subject__id', 'question__topic__subject__name')
+        .annotate(count=Count('id'))
+        .order_by('-count')
+    )
+    labels = []
+    data = []
+    for sd in subject_data:
+        labels.append(sd['question__topic__subject__name'])
+        data.append(sd['count'])
+
+    return Response({
+        'labels': labels,
+        'datasets': [
+            {'data': data},
+        ],
+    })
+
+
+@api_view(['GET'])
 @permission_classes([AllowAny])
 def subject_list(request):
     """Return list of all Subjects with topic_count."""
