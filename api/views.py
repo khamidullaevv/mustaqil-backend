@@ -6,6 +6,7 @@ from rest_framework.authentication import TokenAuthentication, SessionAuthentica
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
 from django.db.models import Count, Sum, FloatField, ExpressionWrapper, F, Case, When
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -297,6 +298,108 @@ def profile_update(request):
             'subscription_plan': getattr(user.subscription, 'plan', 'free') if hasattr(user, 'subscription') else 'free',
         })
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication, SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def profile_summary(request):
+    """Return comprehensive profile summary for the authenticated user."""
+    user = request.user
+    profile = getattr(user, 'profile', None)
+
+    total_questions = UserAttempt.objects.filter(user=user).count()
+    total_correct = UserAttempt.objects.filter(user=user, is_correct=True).count()
+    overall_accuracy = total_correct / total_questions if total_questions > 0 else 0.0
+
+    days_active = (
+        UserDailyStats.objects.filter(user=user, questions_answered__gt=0)
+        .values('date')
+        .distinct()
+        .count()
+    )
+
+    total_time_spent_minutes = (
+        UserDailyStats.objects.filter(user=user)
+        .aggregate(
+            total=Coalesce(Sum('time_spent_seconds'), 0),
+        )['total']
+    ) // 60
+
+    # favorite_subject
+    favorite_subject_qs = (
+        UserAttempt.objects.filter(user=user)
+        .values('question__topic__subject__id', 'question__topic__subject__name')
+        .annotate(attempts=Count('id'))
+        .order_by('-attempts')
+        .first()
+    )
+    favorite_subject_data = None
+    if favorite_subject_qs:
+        favorite_subject_data = {
+            'id': favorite_subject_qs['question__topic__subject__id'],
+            'name': favorite_subject_qs['question__topic__subject__name'],
+            'attempts': favorite_subject_qs['attempts'],
+        }
+
+    # best_topic
+    best_topic_qs = TopicMastery.objects.filter(
+        user=user, attempts__gte=3
+    ).select_related('topic').order_by('-accuracy').first()
+    best_topic_data = None
+    if best_topic_qs:
+        best_topic_data = {
+            'id': best_topic_qs.topic.id,
+            'name': best_topic_qs.topic.name,
+            'accuracy': best_topic_qs.accuracy,
+        }
+
+    # weakest_topic
+    weakest_topic_qs = TopicMastery.objects.filter(
+        user=user, attempts__gte=3
+    ).select_related('topic').order_by('accuracy').first()
+    weakest_topic_data = None
+    if weakest_topic_qs:
+        weakest_topic_data = {
+            'id': weakest_topic_qs.topic.id,
+            'name': weakest_topic_qs.topic.name,
+            'accuracy': weakest_topic_qs.accuracy,
+        }
+
+    member_since = user.date_joined.date().isoformat()
+    current_streak = user.current_streak
+    longest_streak = getattr(user, 'longest_streak', user.current_streak)
+
+    subscription = getattr(user, 'subscription', None)
+    subscription_plan = subscription.plan if subscription else None
+    subscription_expires_at = (
+        subscription.expires_at.isoformat()
+        if subscription and subscription.expires_at
+        else None
+    )
+
+    avatar_url = profile.avatar.url if profile and profile.avatar else None
+
+    return Response({
+        'user_id': user.id,
+        'username': user.username,
+        'display_name': profile.display_name if profile else '',
+        'avatar_url': avatar_url,
+        'bio': profile.bio if profile and profile.bio else '',
+        'member_since': member_since,
+        'days_active': days_active,
+        'total_questions': total_questions,
+        'total_correct': total_correct,
+        'overall_accuracy': overall_accuracy,
+        'current_streak': current_streak,
+        'longest_streak': longest_streak,
+        'favorite_subject': favorite_subject_data,
+        'best_topic': best_topic_data,
+        'weakest_topic': weakest_topic_data,
+        'total_time_spent_minutes': total_time_spent_minutes,
+        'subscription_plan': subscription_plan,
+        'subscription_expires_at': subscription_expires_at,
+    })
 
 
 @api_view(['GET'])

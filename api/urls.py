@@ -10,6 +10,7 @@ urlpatterns = [
     path('auth/me/', views.auth_me, name='auth-me'),
     path('auth/me', views.auth_me, name='auth-me-noslash'),
     path('auth/profile/', views.profile, name='profile'),
+    path('profile/summary/', views.profile_summary, name='profile-summary'),
     path('auth/profile/', views.profile_update, name='profile-update'),
     path('subjects/', views.subject_list, name='subject-list'),
     path('subjects', views.subject_list, name='subject-list-noslash'),

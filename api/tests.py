@@ -959,3 +959,56 @@ class StatsTests(TestCase):
         self.assertEqual(response.data['datasets'][0]['data'][math_idx], 5)
         physics_idx = response.data['labels'].index('Physics')
         self.assertEqual(response.data['datasets'][0]['data'][physics_idx], 3)
+
+
+class ProfileSummaryTests(TestCase):
+    """Tests for profile summary endpoint."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='summaryuser', password='password123')
+        self.subject = Subject.objects.create(name='Math', slug='math')
+        self.topic = Topic.objects.create(subject=self.subject, name='Algebra', order=1)
+        self.question = Question.objects.create(
+            topic=self.topic, text='What is 2+2?', difficulty='easy'
+        )
+        self.correct_opt = AnswerOption.objects.create(
+            question=self.question, text='4', is_correct=True
+        )
+        self.wrong_opt = AnswerOption.objects.create(
+            question=self.question, text='3', is_correct=False
+        )
+        self.today = timezone.localdate()
+        UserAttempt.objects.create(
+            user=self.user,
+            question=self.question,
+            selected_option=self.correct_opt,
+            is_correct=True,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_profile_summary(self):
+        """GET /api/profile/summary/ returns 200 and all expected keys."""
+        response = self.client.get('/api/profile/summary/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        # Check all expected keys present
+        expected_keys = [
+            'user_id', 'username', 'display_name', 'avatar_url', 'bio',
+            'member_since', 'days_active', 'total_questions', 'total_correct',
+            'overall_accuracy', 'current_streak', 'longest_streak',
+            'favorite_subject', 'best_topic', 'weakest_topic',
+            'total_time_spent_minutes', 'subscription_plan',
+            'subscription_expires_at',
+        ]
+        for key in expected_keys:
+            self.assertIn(key, response.data, f"Missing key: {key}")
+
+        # Assert specific values
+        self.assertEqual(response.data['user_id'], self.user.id)
+        self.assertEqual(response.data['username'], self.user.username)
+        self.assertEqual(response.data['total_questions'], 1)
+        self.assertEqual(response.data['total_correct'], 1)
+        self.assertEqual(response.data['overall_accuracy'], 1.0)
+        self.assertEqual(response.data['days_active'], 1)
+        self.assertEqual(response.data['member_since'], self.user.date_joined.date().isoformat())
